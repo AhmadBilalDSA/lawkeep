@@ -10,6 +10,7 @@ versions). While lawkeep is 0.x, a minor version may change behaviour.
 
 ### Added
 
+- A "Save and load gives the same thing back" round-trip recipe in the writing-laws guide.
 - Plain-word durations for `timedelta` inputs in example tables (for example `timedelta(seconds=5400)`
   shows as "1 hour 30 minutes").
 - A logo for the project: an open-book shield with a bright green checkmark. It is used in the

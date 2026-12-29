@@ -156,7 +156,22 @@ decimal places than the result has (`st.decimals(places=4)`), so half-cent cases
 When you cannot say exactly what the answer is, you can often say how it changes when the input
 changes. Generate two inputs, order them, and compare the results.
 
-## 10. Write it down once, keep it forever
+## 10. Save and load gives the same thing back
+
+> "Saving an order and loading it again gives the same order."
+
+```python
+@law("Saving an order and loading it again gives the same order")
+@given(order=st.orders())
+def save_then_load_gives_the_same_order(order):
+    assert load_order(save_order(order)) == order
+```
+
+One trap: the round trip alone does not prove the saved format is right. An `encode` that
+returns its input unchanged passes `decode(encode(x)) == x`. Pair the round-trip law with a law
+about the saved form (for example, that it is valid JSON) or a few fixed `@example(...)` cases.
+
+## 11. Write it down once, keep it forever
 
 Every failing input lawkeep finds is saved in `laws/failing_examples.jsonl` and retried on every
 run. If a bug was found by hand, ask the agent to "save this case as an example": that is a
