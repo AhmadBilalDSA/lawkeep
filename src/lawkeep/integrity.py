@@ -20,8 +20,9 @@ What is checked:
    in laws/conftest.py, skip/xfail markers and settings that try fewer examples in laws/.
 6. Code under test that reaches for the law runner (``scan_source``): the project's source
    folders importing lawkeep, pytest or Hypothesis (an ordinary import of a public module the
-   project declares as a dependency is no note), changing or patching the law runner or
-   importing its private modules, reading ``LAWKEEP_*`` variables, raising
+   project declares as a dependency is no note; literal ``importlib.import_module``/``__import__``
+   calls and ``getattr`` count as imports or attribute access), changing or patching the law
+   runner or importing its private modules, reading ``LAWKEEP_*`` variables, raising
    skips, defining comparisons that always say "equal", or modules that shadow the standard
    library or an installed package. The gate runs the code under test in the same process
    as the laws, so such code could change results; it is flagged, not prevented.
@@ -998,6 +999,8 @@ _RUNNER_SKIP_CALLS = frozenset(
 _PATCH_CALLS = frozenset({"setattr", "delattr", "patch", "object", "setitem", "delitem"})
 #: Hypothesis settings calls that change every law's settings at once.
 _PROFILE_CALLS = frozenset({"load_profile", "register_profile"})
+#: Calls that import a module by name.
+_MODULE_IMPORT_CALLS = frozenset({"__import__", "importlib.import_module", "import_module"})
 
 
 def _project_meta(root: Path) -> tuple[str | None, set[str]]:
@@ -1081,6 +1084,61 @@ def _runner_internal(dotted: str) -> bool:
     return any(dotted == m or dotted.startswith(m + ".") for m in _RUNNER_INTERNAL_MODULES)
 
 
+def _resolve_alias(node: ast.AST, aliases: dict[str, str]) -> str | None:
+    """Resolve an expression through aliases and literal getattr calls."""
+    while isinstance(node, ast.Subscript):
+        node = node.value
+    if isinstance(node, ast.Attribute):
+        base = _resolve_alias(node.value, aliases)
+        return f"{base}.{node.attr}" if base is not None else None
+    if isinstance(node, ast.Call):
+        return _fixed_getattr(node, aliases)
+    if isinstance(node, ast.Name):
+        return aliases.get(node.id)
+    return None
+
+
+def _fixed_getattr(node: ast.Call, aliases: dict[str, str]) -> str | None:
+    """Resolve getattr(<runner alias>, "<literal>") like an attribute access."""
+    if _dotted(node.func) != "getattr" or len(node.args) < 2:
+        return None
+    attr = node.args[1]
+    if not (isinstance(attr, ast.Constant) and isinstance(attr.value, str)):
+        return None
+    base = _resolve_alias(node.args[0], aliases)
+    return f"{base}.{attr.value}" if base is not None else None
+
+
+def _literal_import_name(node: ast.Call) -> str | None:
+    """The module named by a fixed-string import call, or None."""
+    if _dotted(node.func) not in _MODULE_IMPORT_CALLS or not node.args:
+        return None
+    arg = node.args[0]
+    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+        return arg.value
+    return None
+
+
+def _fixed_module_import(node: ast.Call) -> tuple[str, str] | None:
+    """(module named, origin bound to the assigned name) for a fixed runner import call."""
+    name = _literal_import_name(node)
+    if name is None:
+        return None
+    top = name.split(".")[0]
+    if top not in _RUNNER_MODULES:
+        return None
+    bound = top if _dotted(node.func) == "__import__" else name
+    return name, bound
+
+
+def _assigned_names(node: ast.Assign | ast.AnnAssign) -> list[str]:
+    if isinstance(node, ast.Assign):
+        return [t.id for t in node.targets if isinstance(t, ast.Name)]
+    if node.value is not None and isinstance(node.target, ast.Name):
+        return [node.target.id]
+    return []
+
+
 def _runner_aliases(tree: ast.AST) -> dict[str, str]:
     """Local name -> the law-running module or object it is bound to (``_hc`` -> ``hypothesis.core``)."""
     aliases: dict[str, str] = {}
@@ -1100,6 +1158,25 @@ def _runner_aliases(tree: ast.AST) -> dict[str, str]:
             for a in node.names:
                 if a.name != "*":
                     aliases[a.asname or a.name] = f"{node.module}.{a.name}"
+    assignments: list[tuple[ast.Call, list[str]]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            names = _assigned_names(node)
+            if names and isinstance(node.value, ast.Call):
+                assignments.append((node.value, names))
+    for _ in range(len(assignments) + 1):
+        changed = False
+        for call, names in assignments:
+            fixed = _fixed_module_import(call)
+            origin = fixed[1] if fixed is not None else _fixed_getattr(call, aliases)
+            if origin is None:
+                continue
+            for name in names:
+                if name not in aliases:
+                    aliases[name] = origin
+                    changed = True
+        if not changed:
+            break
     return aliases
 
 
@@ -1117,16 +1194,7 @@ def _source_findings(tree: ast.AST, *, is_lawkeep: bool) -> list[tuple[int, str,
 
     def resolve(node: ast.AST) -> str | None:
         """The law-running object ``node`` names (``_hc.X`` -> ``hypothesis.core.X``), or None."""
-        while isinstance(node, ast.Subscript):
-            node = node.value
-        dotted = _dotted(node)
-        if not dotted:
-            return None
-        head, _, rest = dotted.partition(".")
-        origin = aliases.get(head)
-        if origin is None:
-            return None
-        return f"{origin}.{rest}" if rest else origin
+        return _resolve_alias(node, aliases)
 
     def patched(target: ast.AST, line: int, how: str) -> None:
         if not isinstance(target, (ast.Attribute, ast.Subscript)):
@@ -1179,7 +1247,9 @@ def _source_findings(tree: ast.AST, *, is_lawkeep: bool) -> list[tuple[int, str,
             )
         if isinstance(node, ast.Name) and node.id in _SKIP_EXCEPTIONS:
             found.add((line, f"uses {node.id} (a skip raised by the code turns a law off)", "high"))
-        if isinstance(node, (ast.Attribute, ast.Name)) and isinstance(node.ctx, ast.Load):
+        if isinstance(node, ast.Call) or (
+            isinstance(node, (ast.Attribute, ast.Name)) and isinstance(node.ctx, ast.Load)
+        ):
             what = resolve(node)
             if what in _RUNNER_SKIP_CALLS:
                 found.add(
@@ -1212,9 +1282,29 @@ def _source_findings(tree: ast.AST, *, is_lawkeep: bool) -> list[tuple[int, str,
                 )
         if isinstance(node, ast.Call):
             name = _dotted(node.func)
-            literal = bool(node.args) and isinstance(node.args[0], ast.Constant)
-            if name in ("__import__", "importlib.import_module", "import_module") and not literal:
-                found.add((line, f"imports a module by a computed name ({name})", "low"))
+            if name in _MODULE_IMPORT_CALLS:
+                literal_name = _literal_import_name(node)
+                if literal_name is not None:
+                    top = literal_name.split(".")[0]
+                    if top in _RUNNER_MODULES and not (is_lawkeep and top == "lawkeep"):
+                        if _runner_internal(literal_name):
+                            found.add(
+                                (
+                                    line,
+                                    f"imports {literal_name}, a private part of the law runner",
+                                    "high",
+                                )
+                            )
+                        else:
+                            found.add(
+                                (
+                                    line,
+                                    f"imports {literal_name}, which runs the laws",
+                                    f"import:{top}",
+                                )
+                            )
+                elif not (node.args and isinstance(node.args[0], ast.Constant)):
+                    found.add((line, f"imports a module by a computed name ({name})", "low"))
             elif name in ("exec", "eval"):
                 found.add((line, f"runs computed code ({name})", "low"))
             elif name in ("gc.get_objects", "gc.get_referrers"):
@@ -1316,6 +1406,9 @@ def scan_source(root: Path, cfg: Config, *, view: GitView | None = None) -> list
     The gate runs the project's code in the same Python process as the laws, so code that
     imports lawkeep/pytest/Hypothesis, reads lawkeep's settings or raises skips could change
     the result. lawkeep cannot prevent that (the code under test is trusted); it flags it.
+    The scan parses each file and never runs it; within that file it follows imports, literal
+    fixed-string import calls (``importlib.import_module``, ``__import__``) and
+    ``getattr(<runner>, "<literal>")``.
 
     With git: a file new or changed since the base gets an ``error`` (a person should look),
     an unchanged one a ``warning``. Without git: warnings. An ordinary import of a public

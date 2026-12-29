@@ -1244,7 +1244,7 @@ person's explicit "accept" may record an unrecorded change
 <td>the gate ignores hooks there; they are flagged</td>
 </tr>
 <tr>
-<td>source that imports lawkeep/pytest/Hypothesis, reads <code>LAWKEEP_*</code>, raises skips, defines comparisons that always return <code>True</code>, or shadows a module</td>
+<td>source that imports lawkeep/pytest/Hypothesis (also through literal fixed-string imports or <code>getattr</code>), reads <code>LAWKEEP_*</code>, raises skips, defines comparisons that always return <code>True</code>, or shadows a module</td>
 <td>the code under test shares the law runner's process</td>
 </tr>
 </tbody>
@@ -4211,9 +4211,9 @@ harder:</p>
 <ul>
 <li>results travel through a private pipe written once and closed;</li>
 <li><code>LAWKEEP_*</code> variables are removed before project code is imported;</li>
-<li><code>source_side_door</code> flags source files that import lawkeep/pytest/Hypothesis (an ordinary
-import of a declared dependency is quiet), patch the law runner or import its private
-modules, read <code>LAWKEEP_*</code>,
+<li><code>source_side_door</code> flags source files that import lawkeep/pytest/Hypothesis (including through
+literal fixed-string imports and <code>getattr</code>; an ordinary import of a declared dependency is
+quiet), patch the law runner or import its private modules, read <code>LAWKEEP_*</code>,
   raise skips, define comparisons that always return <code>True</code>, or shadow a module.</li>
 </ul>
 <p>But <strong>flagged is not prevented</strong>. Read flagged files before trusting a green result. The v0.2

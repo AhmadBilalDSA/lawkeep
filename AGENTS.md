@@ -27,7 +27,7 @@ Context for any coding agent or tool working in this repository (Claude Code, Co
   - `report` marks an unprotected `refund_v2()` as NOT protected.
   - A hand-edited law is flagged as an unrecorded law change.
   - `init --agent all` works and is idempotent.
-- Known limits (also in README → "Known limits"): the code under test runs in the law runner's process and could still cheat on purpose (flagged, not prevented, e.g. patching Hypothesis; the source scan only reads `import` lines, so runner modules reached by a fixed string, `getattr` or another module are not seen, #48; projects that are pytest plugins get errors, so `check` returns 2, for their own `pytest.skip`/`_pytest` uses in changed files until a person looks, #47); approvals record who *claimed* to approve and cannot be authenticated; "same"/"stricter" are evidence from samples plus code rules, not proof; objects whose comparisons always say yes are only caught when the comparison method visibly returns a constant; several checks compare with a git base, so a local commit hides some flags from a plain local `check` (CI with the PR base still shows them).
+- Known limits (also in README → "Known limits"): the code under test runs in the law runner's process and could still cheat on purpose (flagged, not prevented, e.g. patching Hypothesis; the source scan is a static per-file heuristic that follows imports, literal fixed-string import calls and `getattr`, but not runner modules reached through another module or a computed name; projects that are pytest plugins get errors, so `check` returns 2, for their own `pytest.skip`/`_pytest` uses in changed files until a person looks, #47); approvals record who *claimed* to approve and cannot be authenticated; "same"/"stricter" are evidence from samples plus code rules, not proof; objects whose comparisons always say yes are only caught when the comparison method visibly returns a constant; several checks compare with a git base, so a local commit hides some flags from a plain local `check` (CI with the PR base still shows them).
 - Not done or not verified:
   - Real-agent smoke tests: only Claude Code was run for real (by the verification step). Codex, Cursor and Copilot adapters are checked only against their docs and simulated hook payloads. The new Copilot preset in particular is unverified: whether a tool that is neither allowed nor denied is refused in `-p` mode, and whether `write(laws/drafts/*)` matches every draft path.
   - CI on GitHub (2026-11-23) passes on Python 3.10, 3.12 and 3.13 on Linux (ubuntu-latest); macOS was never tested. No Windows support: hooks and the MCP launcher are POSIX sh, the strength time limit uses SIGALRM, and the results pipe is POSIX-only (a results file is used elsewhere, untested).
@@ -44,6 +44,11 @@ Context for any coding agent or tool working in this repository (Claude Code, Co
   no longer notes ordinary imports of pytest/Hypothesis that the project declares as dependencies;
   patching the runner, its private modules, profiles and skips are flagged whatever the
   dependencies (tests in `tests/test_gate_integrity.py`).
+- Fixed-string source paths (2026-12-29, issue #48, see `docs/PLAN.md` → Decisions):
+  `scan_source` now treats literal `importlib.import_module`/`__import__` calls like imports and
+  resolves `getattr(<runner>, "<literal>")` like attribute access, binding the assigned names so
+  patching through them is flagged; modules reached through another module or computed names
+  remain out of reach (tests in `tests/test_gate_integrity.py`).
 - Branding (2026-12-03): the project logo (an open-book shield with a green checkmark) lives in
   `docs/site/_static/`: the full lockup is used in the README and on PyPI, the icon-only mark is
   the docs site's sidebar logo and favicon, and `social-preview.png` (1280x640) is for the GitHub

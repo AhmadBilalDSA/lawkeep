@@ -60,11 +60,13 @@ made impossible:
   clean-up runs. An ordinary import of pytest or Hypothesis is not flagged when your project
   lists it in `[project] dependencies`; patching them is always flagged. Flagged is not
   prevented: read flagged files before trusting a green result.
-- **The source scan only reads `import` lines.** It parses your files and never runs them, so it
-  does not see pytest, Hypothesis or lawkeep reached any other way: by a fixed string
-  (`importlib.import_module("hypothesis.core")`), by `getattr(hypothesis, "core")`, or through
-  another module or a computed name (a computed name is a note only when the file changed).
-  Code that does this on purpose is not flagged ([#48](https://github.com/lawkeep/lawkeep/issues/48)).
+- **The source scan only reads one file at a time.** It parses your files and never runs them.
+  It follows imports, fixed-string import calls (`importlib.import_module("hypothesis.core")`,
+  `__import__("hypothesis.core")`) and `getattr(hypothesis, "core")` within a file, including
+  names assigned from them. It does not see pytest, Hypothesis or lawkeep reached through
+  another module or a computed name (a computed import name is a note only when the file
+  changed). Code that reaches the runner through another module or a computed name is not
+  flagged.
 - **Pytest plugins and testing libraries get errors for skips.** If your project is itself a
   pytest plugin or testing library, its own source may call `pytest.skip` / `xfail` /
   `importorskip` or import `_pytest` on purpose. lawkeep treats these as errors when the file is

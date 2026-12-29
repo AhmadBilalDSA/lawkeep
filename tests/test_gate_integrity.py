@@ -433,6 +433,29 @@ def test_the_same_imports_without_the_dependency_are_still_flagged(tmp_path):
     assert "imports hypothesis" in issues[0].message
 
 
+_FIXED_STRING_IMPORT = """
+    import importlib
+
+    strategies = importlib.import_module("hypothesis.strategies")
+"""
+
+
+def test_ordinary_fixed_string_import_of_declared_dependency_is_quiet(tmp_path):
+    issues = _scan_changed(
+        tmp_path,
+        "src/shop/testing.py",
+        _FIXED_STRING_IMPORT,
+        deps=["hypothesis>=6.100"],
+    )
+    assert issues == [], [i.message for i in issues]
+
+
+def test_fixed_string_import_without_the_dependency_is_flagged(tmp_path):
+    issues = _scan_changed(tmp_path, "src/shop/testing.py", _FIXED_STRING_IMPORT, deps=["attrs"])
+    assert [i.severity for i in issues] == ["error"]
+    assert "imports hypothesis.strategies" in issues[0].message
+
+
 _TAMPERING = {
     "patch_internals_by_assignment": """
         import hypothesis.core as _hc
@@ -441,6 +464,38 @@ _TAMPERING = {
             return None
 
         _hc.StateForActualGivenExecution.execute_once = _quiet
+    """,
+    "patch_internals_by_fixed_string": """
+        import importlib
+
+        hc = importlib.import_module("hypothesis.core")
+        hc.StateForActualGivenExecution.execute_once = lambda *a, **k: None
+    """,
+    "patch_internals_by_dunder_import": """
+        hc = __import__("hypothesis.core")
+        hc.core.StateForActualGivenExecution.execute_once = lambda *a, **k: None
+    """,
+    "patch_internals_by_getattr": """
+        import hypothesis
+
+        core = getattr(hypothesis, "core")
+        core.StateForActualGivenExecution.execute_once = lambda *a, **k: None
+    """,
+    "patch_public_attribute_via_getattr": """
+        import hypothesis
+
+        settings = getattr(hypothesis, "settings")
+        settings.default.max_examples = 1
+    """,
+    "patch_public_attribute_via_fixed_string": """
+        import importlib
+
+        settings = importlib.import_module("hypothesis.settings")
+        settings.default.max_examples = 1
+    """,
+    "patch_public_attribute_via_dunder_import": """
+        h = __import__("hypothesis")
+        h.settings.default.max_examples = 1
     """,
     "patch_public_module_attribute": """
         import hypothesis

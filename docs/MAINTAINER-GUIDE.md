@@ -543,7 +543,7 @@ A side door is a file that can change test results without touching a law. lawke
 | `skip` / `xfail` markers in `laws/` | they stop a law from really running |
 | weakened settings (`max_examples` below the profile, phases, profiles) | they make every law try less |
 | hooks in `laws/conftest.py` | the gate ignores hooks there; they are flagged |
-| source that imports lawkeep/pytest/Hypothesis, reads `LAWKEEP_*`, raises skips, defines comparisons that always return `True`, or shadows a module | the code under test shares the law runner's process |
+| source that imports lawkeep/pytest/Hypothesis (also through literal fixed-string imports or `getattr`), reads `LAWKEEP_*`, raises skips, defines comparisons that always return `True`, or shadows a module | the code under test shares the law runner's process |
 
 The gate does not load outside conftest files, does not run `.pth` code, ignores project pytest
 settings, and runs a fresh `python -I -S -B` process. The integrity check flags what it can.
@@ -3075,9 +3075,10 @@ harder:
 
 - results travel through a private pipe written once and closed;
 - `LAWKEEP_*` variables are removed before project code is imported;
-- `source_side_door` flags source files that import lawkeep/pytest/Hypothesis (an ordinary
-  import of a declared dependency is quiet), patch the law runner or import its private
-  modules, read `LAWKEEP_*`, raise skips, define comparisons that always return `True`, or shadow a module.
+- `source_side_door` flags source files that import lawkeep/pytest/Hypothesis (including through
+  literal fixed-string imports and `getattr`; an ordinary import of a declared dependency is
+  quiet), patch the law runner or import its private modules, read `LAWKEEP_*`, raise skips,
+  define comparisons that always return `True`, or shadow a module.
 
 But **flagged is not prevented**. Read flagged files before trusting a green result. The v0.2
 roadmap's first item is to move the code under test into its own process.

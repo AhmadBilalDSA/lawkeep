@@ -115,8 +115,14 @@ versions). While lawkeep is 0.x, a minor version may change behaviour.
   lowered all of these to a warning. The `--json` schema is unchanged. Known effect: a project
   that is itself a pytest plugin gets errors (`check` returns 2) for its own skips and `_pytest`
   imports in changed files until a person looks
-  ([#47](https://github.com/lawkeep/lawkeep/issues/47)); runner modules reached by a fixed
-  string or `getattr` are still not seen ([#48](https://github.com/lawkeep/lawkeep/issues/48)).
+  ([#47](https://github.com/lawkeep/lawkeep/issues/47)).
+- `lawkeep check`: the source scan now treats fixed-string module imports
+  (`importlib.import_module("hypothesis.core")`, `__import__("hypothesis.core")`) like import
+  statements and `getattr(<runner>, "<literal>")` like attribute access, following names assigned
+  from them. Private runner modules and patched attributes reached that way are flagged as errors
+  when the file changed; an ordinary imported public runner module is still quiet when the project
+  declares it in `[project] dependencies`. Runner modules reached through another module or a
+  computed name are still not seen ([#48](https://github.com/lawkeep/lawkeep/issues/48)).
 
 ## [0.1.0] - 2026-11-23
 
